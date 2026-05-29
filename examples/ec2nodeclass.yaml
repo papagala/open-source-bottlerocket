@@ -1,0 +1,80 @@
+# Example Karpenter EC2NodeClass that consumes a snapshot built by
+# open-source-bottlerocket.
+#
+# Apply on a Karpenter-equipped EKS cluster, replacing every <placeholder>
+# below. Pods scheduled onto nodes provisioned by this NodeClass will find
+# the pre-baked images already present in containerd and skip the pull.
+#
+# Uses the v1 Karpenter CRDs (`karpenter.k8s.aws/v1`).
+
+---
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: bottlerocket-prefetch
+spec:
+  amiFamily: Bottlerocket
+  amiSelectorTerms:
+    - id: ami-0123456789abcdef0           # same Bottlerocket AMI used to build the snapshot
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: <your-cluster-name>
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: <your-cluster-name>
+  instanceProfile: <your-karpenter-node-instance-profile>
+  metadataOptions:
+    httpEndpoint: enabled
+    httpProtocolIPv6: disabled
+    httpPutResponseHopLimit: 2
+    httpTokens: required
+  blockDeviceMappings:
+    # Bottlerocket OS volume.
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 4Gi
+        volumeType: gp3
+        encrypted: true
+    # Data volume — restored from the snapshot built by this tool.
+    # The pre-pulled container images live here and are exposed to containerd.
+    - deviceName: /dev/xvdb
+      ebs:
+        volumeSize: 200Gi
+        volumeType: gp3
+        encrypted: true
+        snapshotID: snap-0123456789abcdef0   # <-- output of `open-source-bottlerocket`
+
+---
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: bottlerocket-prefetch
+spec:
+  template:
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: bottlerocket-prefetch
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64"]
+        - key: kubernetes.io/os
+          operator: In
+          values: ["linux"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["spot", "on-demand"]
+        - key: karpenter.k8s.aws/instance-family
+          operator: In
+          values: ["c7a", "m7a", "r7a"]
+        - key: karpenter.k8s.aws/instance-size
+          operator: NotIn
+          values: ["nano", "micro", "small"]
+      expireAfter: 720h
+  limits:
+    cpu: "100"
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 60s

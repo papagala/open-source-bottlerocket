@@ -1,0 +1,47 @@
+# Example configuration for open-source-bottlerocket.
+#
+# Copy this file, edit it for your AWS account, and pass the path with
+#   --config /path/to/config.yaml
+#
+# Every value below is a placeholder. The tool will validate that subnets,
+# AMI, instance profile, and images are all set before deploying anything.
+
+# AWS region. The CLI flag --region overrides this.
+region: us-east-1
+
+# Tag value applied to the resulting snapshot. Useful when you keep multiple
+# snapshot lineages in one account (e.g. dev / staging / prod).
+environment: default
+
+# Subnet for the temporary snapshot-builder EC2 instance. Must have outbound
+# internet access (NAT gateway or public subnet) so the instance can pull
+# images. Only the first subnet is used; additional entries are reserved.
+subnets:
+  - subnet-0123456789abcdef0
+
+# Bottlerocket AMI to launch. Look up the latest for your Kubernetes version
+# under SSM:
+#   aws ssm get-parameter \
+#     --name /aws/service/bottlerocket/aws-k8s-1.31/x86_64/latest/image_id
+ami:
+  id: ami-0123456789abcdef0
+  description: "Bottlerocket k8s 1.31 (x86_64)"
+
+# EC2 instance shape and IAM profile. The profile must include the
+# AmazonSSMManagedInstanceCore managed policy so this tool can drive the
+# instance over SSM.
+instance:
+  type: t3.medium
+  profile: BottlerocketSnapshotInstanceProfile
+
+# EBS data volume size in GiB. This is also the size of the resulting snapshot.
+ebs:
+  volume_size_gib: 200
+
+# Container images to pre-cache into the snapshot. Anonymous pulls only — use
+# images from public registries such as `public.ecr.aws/*`, Docker Hub, or
+# `quay.io`. Private-registry credential support is intentionally out of scope
+# for v1.
+images:
+  - public.ecr.aws/eks-distro/kubernetes/pause:3.10
+  - public.ecr.aws/docker/library/nginx:1.27

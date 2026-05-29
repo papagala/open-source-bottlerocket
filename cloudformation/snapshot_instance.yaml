@@ -1,0 +1,93 @@
+AWSTemplateFormatVersion: 2010-09-09
+Description: Temporary Bottlerocket EC2 instance used to build a data-volume snapshot pre-warmed with container images.
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t3.medium
+    Description: EC2 instance type for the snapshot builder.
+  AmiId:
+    Type: AWS::EC2::Image::Id
+    Description: Bottlerocket AMI ID (passed in by the snapshotter from your config file).
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: Subnet to launch the instance into.
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC ID — used to create the egress security group.
+  InstanceProfile:
+    Type: String
+    Description: IAM instance profile name for the Bottlerocket instance. Must allow SSM access.
+  UniqueSuffix:
+    Type: String
+    Description: Unique suffix for resource names so parallel runs don't collide.
+    Default: "default"
+  BaseSnapshotId:
+    Type: String
+    Description: Optional snapshot ID to use as the base for incremental snapshots.
+    Default: ""
+  DataVolumeSize:
+    Type: Number
+    Description: Size in GiB for both the OS and data EBS volumes.
+    Default: 200
+
+Conditions:
+  HasBaseSnapshot: !Not [!Equals [!Ref BaseSnapshotId, ""]]
+
+Resources:
+  BottlerocketSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub "bottlerocket-snapshot-${UniqueSuffix}"
+      GroupDescription: Egress for the Bottlerocket snapshot instance — needed to pull container images.
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+          Description: Allow all outbound traffic for pulling container images
+      Tags:
+        - Key: Name
+          Value: !Sub "bottlerocket-snapshot-${UniqueSuffix}"
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: purpose
+          Value: bottlerocket-snapshot
+
+  BottlerocketInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Sub "Bottlerocket-Snapshot-Instance-${UniqueSuffix}"
+        - Key: purpose
+          Value: bottlerocket-snapshot
+      ImageId: !Ref AmiId
+      InstanceType: !Ref InstanceType
+      SubnetId: !Ref SubnetId
+      IamInstanceProfile: !Ref InstanceProfile
+      SecurityGroupIds:
+        - !Ref BottlerocketSecurityGroup
+      # Enable the admin host-container so we can shell in via SSM and reach
+      # containerd through `apiclient exec admin sheltie`.
+      UserData:
+        Fn::Base64: |
+          [settings.host-containers.admin]
+          enabled = true
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: !Ref DataVolumeSize
+            VolumeType: gp3
+        - DeviceName: /dev/xvdb
+          Ebs:
+            VolumeSize: !Ref DataVolumeSize
+            VolumeType: gp3
+            SnapshotId: !If [HasBaseSnapshot, !Ref BaseSnapshotId, !Ref "AWS::NoValue"]
+
+Outputs:
+  InstanceId:
+    Value: !Ref BottlerocketInstance
+    Description: Instance Id
+  SecurityGroupId:
+    Value: !Ref BottlerocketSecurityGroup
+    Description: Security group ID for the Bottlerocket snapshot instance

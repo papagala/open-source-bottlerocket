@@ -1,0 +1,49 @@
+[package]
+name = "open-source-bottlerocket"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Pre-bake container images into a Bottlerocket EBS data-volume snapshot for faster EKS pod startup."
+license = "Apache-2.0"
+repository = "https://github.com/your-org/open-source-bottlerocket"
+readme = "README.md"
+keywords = ["aws", "eks", "bottlerocket", "ebs", "containers"]
+categories = ["command-line-utilities"]
+
+[[bin]]
+name = "open-source-bottlerocket"
+path = "src/main.rs"
+
+[lib]
+name = "open_source_bottlerocket"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4", features = ["derive", "env"] }
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+aws-config = { version = "1", features = ["behavior-version-latest"] }
+aws-sdk-cloudformation = "1"
+aws-sdk-ec2 = "1"
+aws-sdk-ssm = "1"
+
+[dev-dependencies]
+aws-smithy-mocks = "0.2"
+aws-smithy-runtime-api = "1"
+aws-smithy-types = "1"
+aws-sdk-cloudformation = { version = "1", features = ["test-util"] }
+aws-sdk-ec2 = { version = "1", features = ["test-util"] }
+aws-sdk-ssm = { version = "1", features = ["test-util"] }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
